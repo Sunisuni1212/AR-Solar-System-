@@ -1,0 +1,1959 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>AR Solar System Orbit Builder — จัดระเบียบระบบสุริยะ</title>
+    
+    <!-- Tailwind CSS CDN -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    
+    <!-- Google Fonts (Kanit & Inter) -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;800&family=Kanit:wght@300;400;600;700;800&display=swap" rel="stylesheet">
+    
+    <!-- MediaPipe Hands & Camera Utils CDNs -->
+    <script src="https://cdn.jsdelivr.net/npm/@mediapipe/camera_utils/camera_utils.js" crossorigin="anonymous"></script>
+    <script src="https://cdn.jsdelivr.net/npm/@mediapipe/hands/hands.js" crossorigin="anonymous"></script>
+    
+    <style>
+        * {
+            user-select: none;
+            -webkit-user-select: none;
+            touch-action: manipulation;
+        }
+        body {
+            font-family: 'Kanit', 'Inter', sans-serif;
+            background-color: #030712;
+            color: #f3f4f6;
+            overflow: hidden;
+        }
+        .glass-panel {
+            background: rgba(15, 23, 42, 0.75);
+            backdrop-filter: blur(16px);
+            -webkit-backdrop-filter: blur(16px);
+            border: 1px solid rgba(56, 189, 248, 0.25);
+            box-shadow: 0 8px 32px 0 rgba(0, 0, 0, 0.5);
+        }
+        .glass-button {
+            background: linear-gradient(135deg, rgba(14, 165, 233, 0.3), rgba(59, 130, 246, 0.2));
+            backdrop-filter: blur(8px);
+            border: 1px solid rgba(56, 189, 248, 0.4);
+            transition: all 0.2s ease;
+        }
+        .glass-button:hover:not(:disabled) {
+            background: linear-gradient(135deg, rgba(14, 165, 233, 0.6), rgba(59, 130, 246, 0.5));
+            border-color: rgba(56, 189, 248, 0.8);
+            transform: translateY(-2px);
+            box-shadow: 0 0 15px rgba(56, 189, 248, 0.4);
+        }
+        .glass-button:active:not(:disabled) {
+            transform: translateY(0);
+        }
+        .mirrored-video {
+            transform: scaleX(-1);
+        }
+        /* Custom scrollbar for leaderboard */
+        ::-webkit-scrollbar {
+            width: 6px;
+        }
+        ::-webkit-scrollbar-track {
+            background: rgba(15, 23, 42, 0.5);
+            border-radius: 8px;
+        }
+        ::-webkit-scrollbar-thumb {
+            background: rgba(56, 189, 248, 0.4);
+            border-radius: 8px;
+        }
+        ::-webkit-scrollbar-thumb:hover {
+            background: rgba(56, 189, 248, 0.7);
+        }
+        @keyframes orbitGlow {
+            0%, 100% { box-shadow: 0 0 15px rgba(56, 189, 248, 0.3), inset 0 0 10px rgba(56, 189, 248, 0.2); }
+            50% { box-shadow: 0 0 25px rgba(56, 189, 248, 0.7), inset 0 0 18px rgba(56, 189, 248, 0.5); }
+        }
+        .orbit-slot-glow {
+            animation: orbitGlow 2.5s infinite ease-in-out;
+        }
+        @keyframes shake {
+            0%, 100% { transform: translateX(0); }
+            20%, 60% { transform: translateX(-8px); }
+            40%, 80% { transform: translateX(8px); }
+        }
+        .shake-animation {
+            animation: shake 0.4s ease-in-out;
+        }
+    </style>
+</head>
+<body class="relative w-screen h-screen overflow-hidden select-none">
+
+    <!-- Video Element for Camera Feed in AR Mode -->
+    <video id="input-video" class="absolute inset-0 w-full h-full object-cover z-0 mirrored-video hidden" autoplay playsinline muted></video>
+
+    <!-- Main Rendering Canvas Overlay -->
+    <canvas id="game-canvas" class="absolute inset-0 w-full h-full z-10 pointer-events-auto"></canvas>
+
+    <!-- UI Overlay Layer -->
+    <div id="ui-layer" class="absolute inset-0 z-20 pointer-events-none flex flex-col justify-between p-4 md:p-6">
+        
+        <!-- START SCREEN -->
+        <div id="start-screen" class="pointer-events-auto my-auto mx-auto w-full max-w-xl glass-panel rounded-3xl p-6 md:p-8 flex flex-col items-center text-center space-y-6">
+            <div class="space-y-2">
+                <span class="px-3 py-1 bg-cyan-500/20 text-cyan-300 border border-cyan-400/30 rounded-full text-xs font-semibold uppercase tracking-wider">
+                    วิทยาศาสตร์ ดาราศาสตร์ ป.4
+                </span>
+                <h1 class="text-3xl md:text-4xl font-extrabold text-transparent bg-clip-text bg-gradient-to-r from-cyan-400 via-sky-200 to-indigo-300 drop-shadow">
+                    AR Solar System
+                </h1>
+                <h2 class="text-lg md:text-xl font-bold text-cyan-200 tracking-wide">
+                    Orbit Builder — จัดระเบียบระบบสุริยะ
+                </h2>
+            </div>
+
+            <!-- Player Name Input -->
+            <div class="w-full max-w-sm space-y-2">
+                <label for="player-name" class="block text-sm font-medium text-slate-300 text-left">ชื่อนักสำรวจอวกาศ:</label>
+                <input type="text" id="player-name" placeholder="ระบุชื่อของคุณ..." maxlength="20"
+                       class="w-full px-4 py-3 rounded-xl bg-slate-900/80 border border-cyan-500/40 text-white placeholder-slate-500 focus:outline-none focus:border-cyan-400 focus:ring-2 focus:ring-cyan-400/50 text-center font-semibold transition">
+            </div>
+
+            <!-- Buttons Group -->
+            <div class="flex flex-col sm:flex-row gap-3 w-full max-w-md">
+                <button id="btn-start-ar" class="flex-1 glass-button py-3.5 px-5 rounded-2xl font-bold text-cyan-100 flex items-center justify-center space-x-2 text-base shadow-lg">
+                    <svg class="w-5 h-5 text-cyan-300" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 10l4.553-2.276A1 1 0 0121 8.618v6.764a1 1 0 01-1.447.894L15 14M5 18h8a2 2 0 002-2V8a2 2 0 00-2-2H5a2 2 0 00-2 2v8a2 2 0 002 2z"></path></svg>
+                    <span>เล่นโหมด AR (กล้อง)</span>
+                </button>
+                <button id="btn-start-touch" class="flex-1 glass-button py-3.5 px-5 rounded-2xl font-bold text-slate-200 flex items-center justify-center space-x-2 text-base shadow-lg">
+                    <svg class="w-5 h-5 text-indigo-300" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 15l-2 5L9 9l11 4-5 2zm0 0l5 5M7.188 2.239l.777 2.897M5.136 7.965l-2.898-.777M13.95 4.05l-2.122 2.122m-5.657 5.656l-2.12 2.122"></path></svg>
+                    <span>เล่นแบบปกติ (สัมผัส/เม้าส์)</span>
+                </button>
+            </div>
+
+            <!-- Sound Toggle Button -->
+            <div class="flex items-center justify-between w-full max-w-md pt-2 border-t border-slate-700/50">
+                <button id="btn-sound-toggle-start" class="text-xs text-slate-400 hover:text-cyan-300 flex items-center space-x-1.5 transition">
+                    <span id="sound-icon-start">🔊</span>
+                    <span id="sound-text-start">เสียง: เปิด</span>
+                </button>
+                <span class="text-xs text-slate-500">สำหรับนักเรียนชั้น ป.4</span>
+            </div>
+
+            <!-- Start Screen Leaderboard Preview -->
+            <div class="w-full pt-2">
+                <h3 class="text-xs font-bold uppercase tracking-wider text-cyan-400 mb-2 text-left flex items-center justify-between">
+                    <span>🏆 Top 10 นักสำรวจสูงสุด</span>
+                    <span class="text-[10px] text-slate-400 font-normal">อัปเดตล่าสุด</span>
+                </h3>
+                <div class="max-h-36 overflow-y-auto rounded-xl bg-slate-950/60 p-2 border border-slate-800">
+                    <table class="w-full text-xs text-left">
+                        <thead class="text-[10px] text-slate-400 border-b border-slate-800">
+                            <tr>
+                                <th class="p-1">#</th>
+                                <th class="p-1">ชื่อ</th>
+                                <th class="p-1 text-center">ข้อถูก</th>
+                                <th class="p-1 text-right">คะแนน</th>
+                            </tr>
+                        </thead>
+                        <tbody id="start-leaderboard-body" class="divide-y divide-slate-800/50">
+                            <!-- Injected by JS -->
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+        </div>
+
+        <!-- HUD GAME TOP BAR (Hidden by default) -->
+        <div id="game-hud" class="pointer-events-auto hidden w-full max-w-5xl mx-auto glass-panel rounded-2xl p-3 md:p-4 flex flex-col md:flex-row items-center justify-between gap-3 shadow-2xl">
+            <div class="flex items-center justify-between w-full md:w-auto space-x-4">
+                <div>
+                    <span class="text-[10px] uppercase font-bold text-cyan-400 tracking-wider">ผู้เล่น</span>
+                    <p id="hud-player-name" class="text-sm font-bold text-white truncate max-w-[120px]">นักสำรวจ</p>
+                </div>
+                <div class="h-8 w-px bg-slate-700"></div>
+                <div>
+                    <span class="text-[10px] uppercase font-bold text-cyan-400 tracking-wider">ข้อที่</span>
+                    <p id="hud-question-num" class="text-sm font-extrabold text-cyan-300">1/10</p>
+                </div>
+                <div class="h-8 w-px bg-slate-700"></div>
+                <div>
+                    <span class="text-[10px] uppercase font-bold text-yellow-400 tracking-wider">คะแนนรวม</span>
+                    <p id="hud-total-score" class="text-base font-extrabold text-yellow-300">0</p>
+                </div>
+            </div>
+
+            <!-- Progress Bar -->
+            <div class="w-full md:flex-1 mx-2">
+                <div class="flex justify-between text-[11px] text-slate-300 font-medium mb-1">
+                    <span id="hud-difficulty-tag" class="px-2 py-0.5 rounded bg-emerald-500/20 text-emerald-300 border border-emerald-500/30">ง่าย</span>
+                    <span>ความคืบหน้า</span>
+                </div>
+                <div class="w-full h-2.5 bg-slate-950 rounded-full overflow-hidden border border-slate-800">
+                    <div id="hud-progress-bar" class="h-full bg-gradient-to-r from-cyan-500 to-indigo-500 rounded-full transition-all duration-300" style="width: 10%;"></div>
+                </div>
+            </div>
+
+            <!-- Controls -->
+            <div class="flex items-center space-x-2 w-full md:w-auto justify-end">
+                <button id="btn-hint" class="glass-button px-3 py-1.5 rounded-xl text-xs font-bold text-yellow-300 flex items-center space-x-1">
+                    <span>💡</span>
+                    <span>คำใบ้ (-20)</span>
+                </button>
+                <button id="btn-sound-hud" class="glass-button p-2 rounded-xl text-xs text-slate-200">
+                    🔊
+                </button>
+                <button id="btn-exit-game" class="glass-button px-3 py-1.5 rounded-xl text-xs font-bold text-rose-300 hover:bg-rose-900/40">
+                    ออก
+                </button>
+            </div>
+        </div>
+
+        <!-- BOTTOM ACTION & INSTRUCTION BAR -->
+        <div id="game-bottom-bar" class="pointer-events-auto hidden w-full max-w-4xl mx-auto flex flex-col sm:flex-row items-center justify-between gap-3 mb-2">
+            <!-- Instructions Box -->
+            <div id="hud-question-box" class="glass-panel w-full sm:flex-1 rounded-2xl p-3 md:p-4 text-center sm:text-left">
+                <span class="text-[10px] uppercase font-bold text-indigo-300 tracking-widest block mb-0.5">ภารกิจจัดระเบียบ</span>
+                <p id="hud-question-text" class="text-sm md:text-base font-bold text-white leading-snug">
+                    เรียงดาวเคราะห์ชั้นในจากใกล้ดวงอาทิตย์ไปไกล
+                </p>
+            </div>
+
+            <!-- Check Answer Button -->
+            <button id="btn-check-answer" class="w-full sm:w-auto min-w-[160px] py-3.5 px-6 rounded-2xl font-extrabold text-white text-base bg-gradient-to-r from-emerald-500 via-teal-500 to-cyan-600 hover:from-emerald-400 hover:to-cyan-500 shadow-lg shadow-teal-900/40 border border-teal-300/40 transition active:scale-95 flex items-center justify-center space-x-2">
+                <svg class="w-5 h-5 text-white" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M5 13l4 4L19 7"></path></svg>
+                <span>ตรวจคำตอบ</span>
+            </button>
+        </div>
+
+        <!-- END GAME / SUMMARY SCREEN -->
+        <div id="end-screen" class="pointer-events-auto hidden my-auto mx-auto w-full max-w-2xl glass-panel rounded-3xl p-6 md:p-8 flex flex-col items-center text-center space-y-6">
+            <div class="space-y-1">
+                <span class="text-4xl">🎉</span>
+                <h2 class="text-2xl md:text-3xl font-extrabold text-transparent bg-clip-text bg-gradient-to-r from-amber-300 via-yellow-200 to-orange-400">
+                    ภารกิจเสร็จสิ้น!
+                </h2>
+                <p class="text-xs text-slate-300">สรุปผลการสำรวจระบบสุริยะจักรวาล</p>
+            </div>
+
+            <!-- Score Summary Cards Grid -->
+            <div class="grid grid-cols-2 sm:grid-cols-4 gap-3 w-full">
+                <div class="bg-slate-900/70 p-3 rounded-2xl border border-slate-800">
+                    <span class="text-[10px] text-slate-400 font-medium block">คะแนนรวม</span>
+                    <span id="end-score" class="text-xl font-extrabold text-yellow-300">0</span>
+                </div>
+                <div class="bg-slate-900/70 p-3 rounded-2xl border border-slate-800">
+                    <span class="text-[10px] text-slate-400 font-medium block">ตอบถูกต้อง</span>
+                    <span id="end-correct" class="text-xl font-extrabold text-emerald-400">0/10</span>
+                </div>
+                <div class="bg-slate-900/70 p-3 rounded-2xl border border-slate-800">
+                    <span class="text-[10px] text-slate-400 font-medium block">ความแม่นยำ</span>
+                    <span id="end-accuracy" class="text-xl font-extrabold text-cyan-400">0%</span>
+                </div>
+                <div class="bg-slate-900/70 p-3 rounded-2xl border border-slate-800">
+                    <span class="text-[10px] text-slate-400 font-medium block">เวลาที่ใช้</span>
+                    <span id="end-time" class="text-xl font-extrabold text-indigo-300">00:00</span>
+                </div>
+            </div>
+
+            <!-- Leaderboard Table in Summary -->
+            <div class="w-full text-left">
+                <h3 class="text-xs font-bold uppercase tracking-wider text-cyan-400 mb-2 flex justify-between items-center">
+                    <span>🏆 ตารางคะแนนยอดเยี่ยม</span>
+                    <span id="end-rank-badge" class="text-xs font-bold text-amber-300"></span>
+                </h3>
+                <div class="max-h-44 overflow-y-auto rounded-xl bg-slate-950/70 p-2 border border-slate-800">
+                    <table class="w-full text-xs">
+                        <thead class="text-[10px] text-slate-400 border-b border-slate-800">
+                            <tr>
+                                <th class="p-1 text-left">#</th>
+                                <th class="p-1 text-left">ชื่อ</th>
+                                <th class="p-1 text-center">ข้อถูก</th>
+                                <th class="p-1 text-center">เวลา</th>
+                                <th class="p-1 text-right">คะแนน</th>
+                            </tr>
+                        </thead>
+                        <tbody id="end-leaderboard-body" class="divide-y divide-slate-800/50">
+                            <!-- Injected by JS -->
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+
+            <!-- Restart Button -->
+            <button id="btn-restart" class="w-full max-w-sm glass-button py-3.5 px-6 rounded-2xl font-extrabold text-cyan-100 text-base shadow-xl flex items-center justify-center space-x-2">
+                <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"></path></svg>
+                <span>เล่นใหม่อีกครั้ง</span>
+            </button>
+        </div>
+    </div>
+
+    <!-- EXPLANATION MODAL -->
+    <div id="modal-explanation" class="fixed inset-0 z-40 hidden flex items-center justify-center p-4 bg-slate-950/80 backdrop-blur-md">
+        <div class="glass-panel w-full max-w-md rounded-3xl p-6 text-center space-y-4 border border-emerald-500/40 animate-bounce-short">
+            <div class="w-12 h-12 rounded-full bg-emerald-500/20 text-emerald-400 flex items-center justify-center mx-auto text-2xl font-bold border border-emerald-400/30">
+                ✓
+            </div>
+            <h3 class="text-xl font-extrabold text-emerald-300">ถูกต้องแล้ว!</h3>
+            <div class="bg-slate-900/80 p-4 rounded-2xl border border-slate-800 text-sm text-slate-200 text-left leading-relaxed">
+                <span class="font-bold text-cyan-300 block mb-1">💡 ความรู้เพิ่มเติม:</span>
+                <p id="modal-explanation-text">คำอธิบายดาราศาสตร์...</p>
+            </div>
+            <div class="flex justify-between items-center text-xs text-slate-400 font-medium px-2">
+                <span>ได้รับคะแนนข้อนี้: <strong id="modal-earned-score" class="text-yellow-300 font-bold">+100</strong></span>
+            </div>
+            <button id="btn-next-question" class="w-full glass-button py-3 rounded-xl font-bold text-white bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-500 hover:to-teal-500">
+                ข้อถัดไป ➔
+            </button>
+        </div>
+    </div>
+
+    <!-- HINT MODAL -->
+    <div id="modal-hint" class="fixed inset-0 z-40 hidden flex items-center justify-center p-4 bg-slate-950/80 backdrop-blur-md">
+        <div class="glass-panel w-full max-w-sm rounded-3xl p-6 text-center space-y-4 border border-yellow-500/40">
+            <div class="text-3xl">💡</div>
+            <h3 class="text-lg font-bold text-yellow-300">คำใบ้ภารกิจ</h3>
+            <p id="modal-hint-text" class="text-sm text-slate-200 bg-slate-900/80 p-3 rounded-xl border border-slate-800">
+                ดาวพุธเป็นดาวเคราะห์ที่อยู่ใกล้ดวงอาทิตย์มากที่สุด
+            </p>
+            <p class="text-[11px] text-amber-400 font-medium">* การขอคำใบ้จะหัก 20 คะแนนจากข้อนี้</p>
+            <button id="btn-close-hint" class="w-full glass-button py-2.5 rounded-xl font-bold text-slate-200">
+                เข้าใจแล้ว
+            </button>
+        </div>
+    </div>
+
+    <!-- LOADING / ERROR SCREEN OVERLAY -->
+    <div id="loading-overlay" class="fixed inset-0 z-50 hidden flex flex-col items-center justify-center bg-slate-950/90 p-4 text-center">
+        <div class="w-16 h-16 border-4 border-cyan-500/20 border-t-cyan-400 rounded-full animate-spin mb-4"></div>
+        <h3 id="loading-title" class="text-xl font-bold text-cyan-300">กำลังเตรียมความพร้อม...</h3>
+        <p id="loading-subtitle" class="text-xs text-slate-400 mt-1 max-w-xs">กำลังเปิดใช้งานระบบตรวจจับมือ MediaPipe Hands</p>
+        <button id="btn-cancel-loading" class="mt-6 px-4 py-2 text-xs text-rose-400 border border-rose-500/30 rounded-xl hover:bg-rose-950/40">
+            ยกเลิก / สลับไปใช้โหมดสัมผัส
+        </button>
+    </div>
+
+    <!-- MAIN JAVASCRIPT LOGIC -->
+    <script>
+        // Web Audio API Synthesizer for Sound Effects
+        class SoundEffects {
+            constructor() {
+                this.ctx = null;
+                this.enabled = true;
+            }
+            init() {
+                if (!this.ctx) {
+                    const AudioContext = window.AudioContext || window.webkitAudioContext;
+                    if (AudioContext) {
+                        this.ctx = new AudioContext();
+                    }
+                }
+                if (this.ctx && this.ctx.state === 'suspended') {
+                    this.ctx.resume();
+                }
+            }
+            playTone(freq, type, duration, gainVal = 0.1) {
+                if (!this.enabled) return;
+                this.init();
+                if (!this.ctx) return;
+                try {
+                    const osc = this.ctx.createOscillator();
+                    const gain = this.ctx.createGain();
+                    osc.type = type;
+                    osc.frequency.setValueAtTime(freq, this.ctx.currentTime);
+                    gain.gain.setValueAtTime(gainVal, this.ctx.currentTime);
+                    gain.gain.exponentialRampToValueAtTime(0.0001, this.ctx.currentTime + duration);
+                    osc.connect(gain);
+                    gain.connect(this.ctx.destination);
+                    osc.start();
+                    osc.stop(this.ctx.currentTime + duration);
+                } catch (e) {
+                    console.warn("Audio play error", e);
+                }
+            }
+            click() { this.playTone(600, 'sine', 0.08, 0.08); }
+            grab() { this.playTone(400, 'sine', 0.12, 0.1); }
+            drop() { this.playTone(300, 'triangle', 0.15, 0.12); }
+            correct() {
+                if (!this.enabled) return;
+                this.init();
+                const notes = [523.25, 659.25, 783.99, 1046.50]; // C5, E5, G5, C6
+                notes.forEach((f, i) => {
+                    setTimeout(() => this.playTone(f, 'sine', 0.25, 0.12), i * 90);
+                });
+            }
+            wrong() {
+                if (!this.enabled) return;
+                this.init();
+                this.playTone(180, 'sawtooth', 0.25, 0.15);
+                setTimeout(() => this.playTone(140, 'sawtooth', 0.3, 0.15), 150);
+            }
+            win() {
+                if (!this.enabled) return;
+                this.init();
+                const melody = [523.25, 659.25, 783.99, 987.77, 1046.50];
+                melody.forEach((f, i) => {
+                    setTimeout(() => this.playTone(f, 'triangle', 0.35, 0.15), i * 120);
+                });
+            }
+        }
+        const sfx = new SoundEffects();
+
+        const QUESTION_BANK = [
+            {
+                id: "solar001",
+                difficulty: "easy",
+                question: "เรียงดาวเคราะห์ชั้นในจากใกล้ดวงอาทิตย์ไปไกลที่สุด",
+                items: ["earth", "mercury", "mars", "venus"],
+                correctOrder: ["mercury", "venus", "earth", "mars"],
+                planetData: {
+                    mercury: { th: "ดาวพุธ", en: "Mercury" },
+                    venus: { th: "ดาวศุกร์", en: "Venus" },
+                    earth: { th: "โลก", en: "Earth" },
+                    mars: { th: "ดาวอังคาร", en: "Mars" }
+                },
+                explanation: "ดาวเคราะห์ชั้นใน (Inner Planets) อยู่ระหว่างดวงอาทิตย์กับแถบดาวเคราะห์น้อย เรียงเป็น ดาวพุธ ดาวศุกร์ โลก และดาวอังคาร"
+            },
+            {
+                id: "solar002",
+                difficulty: "easy",
+                question: "เรียงดาวเคราะห์ชั้นนอกจากใกล้ดวงอาทิตย์ไปไกลที่สุด",
+                items: ["neptune", "jupiter", "uranus", "saturn"],
+                correctOrder: ["jupiter", "saturn", "uranus", "neptune"],
+                planetData: {
+                    jupiter: { th: "ดาวพฤหัสบดี", en: "Jupiter" },
+                    saturn: { th: "ดาวเสาร์", en: "Saturn" },
+                    uranus: { th: "ดาวยูเรนัส", en: "Uranus" },
+                    neptune: { th: "ดาวเนปจูน", en: "Neptune" }
+                },
+                explanation: "ดาวเคราะห์ชั้นนอก (Outer Planets) อยู่พ้นแถบดาวเคราะห์น้อยออกไป เรียงเป็น ดาวพฤหัสบดี ดาวเสาร์ ดาวยูเรนัส และดาวเนปจูน"
+            },
+            {
+                id: "solar003",
+                difficulty: "easy",
+                question: "เรียงดาวเคราะห์ 4 ดวงแรกตามลำดับระยะใกล้ดวงอาทิตย์",
+                items: ["venus", "mars", "mercury", "earth"],
+                correctOrder: ["mercury", "venus", "earth", "mars"],
+                planetData: {
+                    mercury: { th: "ดาวพุธ", en: "Mercury" },
+                    venus: { th: "ดาวศุกร์", en: "Venus" },
+                    earth: { th: "โลก", en: "Earth" },
+                    mars: { th: "ดาวอังคาร", en: "Mars" }
+                },
+                explanation: "ดาวเคราะห์ 4 ดวงแรกใกล้นครดวงอาทิตย์ ได้แก่ ดาวพุธ (1) ดาวศุกร์ (2) โลก (3) และดาวอังคาร (4)"
+            },
+            {
+                id: "solar004",
+                difficulty: "easy",
+                question: "เรียงดาวเคราะห์ยักษ์แก๊สและยักษ์น้ำแข็ง 4 ดวงสุดท้าย",
+                items: ["uranus", "saturn", "neptune", "jupiter"],
+                correctOrder: ["jupiter", "saturn", "uranus", "neptune"],
+                planetData: {
+                    jupiter: { th: "ดาวพฤหัสบดี", en: "Jupiter" },
+                    saturn: { th: "ดาวเสาร์", en: "Saturn" },
+                    uranus: { th: "ดาวยูเรนัส", en: "Uranus" },
+                    neptune: { th: "ดาวเนปจูน", en: "Neptune" }
+                },
+                explanation: "ดาวเคราะห์ยักษ์ เรียงจากใกล้ไปไกลคือ ดาวพฤหัสบดี ดาวเสาร์ ดาวยูเรนัส และดาวเนปจูน"
+            },
+            {
+                id: "solar005",
+                difficulty: "easy",
+                question: "เติมดาวเคราะห์ในวงโคจรที่หายไป: ดาวพุธ -> [?] -> [?] -> ดาวอังคาร",
+                items: ["earth", "venus"],
+                correctOrder: ["venus", "earth"],
+                planetData: {
+                    venus: { th: "ดาวศุกร์", en: "Venus" },
+                    earth: { th: "โลก", en: "Earth" }
+                },
+                explanation: "ระหว่างดาวพุธกับดาวอังคาร มีดาวศุกร์เป็นลำดับที่ 2 และโลกเป็นลำดับที่ 3"
+            },
+            {
+                id: "solar006",
+                difficulty: "easy",
+                question: "เรียงลำดับดาวเคราะห์หิน 3 ดวงจากใกล้ดวงอาทิตย์ที่สุด",
+                items: ["earth", "venus", "mercury"],
+                correctOrder: ["mercury", "venus", "earth"],
+                planetData: {
+                    mercury: { th: "ดาวพุธ", en: "Mercury" },
+                    venus: { th: "ดาวศุกร์", en: "Venus" },
+                    earth: { th: "โลก", en: "Earth" }
+                },
+                explanation: "ดาวเคราะห์หิน 3 ดวงแรกที่อยู่ใกล้ดวงอาทิตย์เรียงเป็น ดาวพุธ ดาวศุกร์ และโลก"
+            },
+            {
+                id: "solar007",
+                difficulty: "easy",
+                question: "เรียงดาวเคราะห์ 3 ดวงถัดจากถัดแถบดาวเคราะห์น้อยไปไกล",
+                items: ["uranus", "jupiter", "saturn"],
+                correctOrder: ["jupiter", "saturn", "uranus"],
+                planetData: {
+                    jupiter: { th: "ดาวพฤหัสบดี", en: "Jupiter" },
+                    saturn: { th: "ดาวเสาร์", en: "Saturn" },
+                    uranus: { th: "ดาวยูเรนัส", en: "Uranus" }
+                },
+                explanation: "เมื่อข้ามแถบดาวเคราะห์น้อยมา จะพบดาวพฤหัสบดี ต่อด้วยดาวเสาร์ และดาวยูเรนัส"
+            },
+            {
+                id: "solar008",
+                difficulty: "easy",
+                question: "เติมตำแหน่งดาวเคราะห์: [?] -> ดาวศุกร์ -> โลก",
+                items: ["mercury"],
+                correctOrder: ["mercury"],
+                planetData: {
+                    mercury: { th: "ดาวพุธ", en: "Mercury" }
+                },
+                explanation: "ดาวเคราะห์ที่อยู่ใกล้ดวงอาทิตย์ที่สุดก่อนถึงดาวศุกร์ คือ ดาวพุธ"
+            },
+            {
+                id: "solar009",
+                difficulty: "easy",
+                question: "เรียงดาวเคราะห์เพื่อนบ้านของโลก (ก่อนหน้า -> โลก -> ถัดไป)",
+                items: ["earth", "mars", "venus"],
+                correctOrder: ["venus", "earth", "mars"],
+                planetData: {
+                    venus: { th: "ดาวศุกร์", en: "Venus" },
+                    earth: { th: "โลก", en: "Earth" },
+                    mars: { th: "ดาวอังคาร", en: "Mars" }
+                },
+                explanation: "โลกขนาบข้างด้วยดาวศุกร์ (อยู่ด้านใน) และดาวอังคาร (อยู่ด้านนอก)"
+            },
+            {
+                id: "solar010",
+                difficulty: "easy",
+                question: "เรียงดาวเคราะห์ยักษ์น้ำแข็ง 2 ดวงที่อยู่ขอบนอกสุด",
+                items: ["neptune", "uranus"],
+                correctOrder: ["uranus", "neptune"],
+                planetData: {
+                    uranus: { th: "ดาวยูเรนัส", en: "Uranus" },
+                    neptune: { th: "ดาวเนปจูน", en: "Neptune" }
+                },
+                explanation: "ดาวเคราะห์ยักษ์น้ำแข็งเรียงจากใกล้ไปไกลคือ ดาวยูเรนัส (ลำดับ 7) และดาวเนปจูน (ลำดับ 8)"
+            },
+            {
+                id: "solar011",
+                difficulty: "easy",
+                question: "เรียงดาวเคราะห์ 3 ดวงสุดท้ายของระบบสุริยะ",
+                items: ["neptune", "saturn", "uranus"],
+                correctOrder: ["saturn", "uranus", "neptune"],
+                planetData: {
+                    saturn: { th: "ดาวเสาร์", en: "Saturn" },
+                    uranus: { th: "ดาวยูเรนัส", en: "Uranus" },
+                    neptune: { th: "ดาวเนปจูน", en: "Neptune" }
+                },
+                explanation: "ดาวเคราะห์ลำดับที่ 6, 7 และ 8 คือ ดาวเสาร์ ดาวยูเรนัส และดาวเนปจูน"
+            },
+            {
+                id: "solar012",
+                difficulty: "easy",
+                question: "เติมดาวเคราะห์ในวงโคจรที่ 2 และ 3: ดาวพุธ -> [?] -> [?]",
+                items: ["earth", "venus"],
+                correctOrder: ["venus", "earth"],
+                planetData: {
+                    venus: { th: "ดาวศุกร์", en: "Venus" },
+                    earth: { th: "โลก", en: "Earth" }
+                },
+                explanation: "ถัดจากดาวพุธคือ ดาวศุกร์ (ลำดับ 2) และโลก (ลำดับ 3)"
+            },
+            {
+                id: "solar013",
+                difficulty: "medium",
+                question: "เรียงลำดับดาวเคราะห์สลับชั้น: ดาวพุธ โลก ดาวพฤหัสบดี ดาวยูเรนัส",
+                items: ["jupiter", "mercury", "uranus", "earth"],
+                correctOrder: ["mercury", "earth", "jupiter", "uranus"],
+                planetData: {
+                    mercury: { th: "ดาวพุธ", en: "Mercury" },
+                    earth: { th: "โลก", en: "Earth" },
+                    jupiter: { th: "ดาวพฤหัสบดี", en: "Jupiter" },
+                    uranus: { th: "ดาวยูเรนัส", en: "Uranus" }
+                },
+                explanation: "เมื่อเรียงตามระยะจากดวงอาทิตย์: ดาวพุธ (1) -> โลก (3) -> ดาวพฤหัสบดี (5) -> ดาวยูเรนัส (7)"
+            },
+            {
+                id: "solar014",
+                difficulty: "medium",
+                question: "เรียงลำดับดาวเคราะห์สลับชั้น: ดาวศุกร์ ดาวอังคาร ดาวเสาร์ ดาวเนปจูน",
+                items: ["neptune", "venus", "saturn", "mars"],
+                correctOrder: ["venus", "mars", "saturn", "neptune"],
+                planetData: {
+                    venus: { th: "ดาวศุกร์", en: "Venus" },
+                    mars: { th: "ดาวอังคาร", en: "Mars" },
+                    saturn: { th: "ดาวเสาร์", en: "Saturn" },
+                    neptune: { th: "ดาวเนปจูน", en: "Neptune" }
+                },
+                explanation: "เรียงตามระยะจากดวงอาทิตย์: ดาวศุกร์ (2) -> ดาวอังคาร (4) -> ดาวเสาร์ (6) -> ดาวเนปจูน (8)"
+            },
+            {
+                id: "solar015",
+                difficulty: "medium",
+                question: "เรียงดาวเคราะห์ที่มีขนาดใหญ่ที่สุดไปหาเล็กที่สุดในกลุ่มยักษ์แก๊ส",
+                items: ["saturn", "neptune", "jupiter", "uranus"],
+                correctOrder: ["jupiter", "saturn", "uranus", "neptune"],
+                planetData: {
+                    jupiter: { th: "ดาวพฤหัสบดี", en: "Jupiter" },
+                    saturn: { th: "ดาวเสาร์", en: "Saturn" },
+                    uranus: { th: "ดาวยูเรนัส", en: "Uranus" },
+                    neptune: { th: "ดาวเนปจูน", en: "Neptune" }
+                },
+                explanation: "ดาวเคราะห์ยักษ์เรียงตามระยะและขนาดยอดนิยม ได้แก่ ดาวพฤหัสบดี ดาวเสาร์ ดาวยูเรนัส และดาวเนปจูน"
+            },
+            {
+                id: "solar016",
+                difficulty: "medium",
+                question: "จัดกลุ่มและเรียงดาวเคราะห์หิน (Terrestrial Planets) ทั้ง 4 ดวง",
+                items: ["mars", "mercury", "earth", "venus"],
+                correctOrder: ["mercury", "venus", "earth", "mars"],
+                planetData: {
+                    mercury: { th: "ดาวพุธ", en: "Mercury" },
+                    venus: { th: "ดาวศุกร์", en: "Venus" },
+                    earth: { th: "โลก", en: "Earth" },
+                    mars: { th: "ดาวอังคาร", en: "Mars" }
+                },
+                explanation: "ดาวเคราะห์หินทั้ง 4 ดวง มีพื้นผิวเป็นของแข็ง เรียงลำดับคือ ดาวพุธ ดาวศุกร์ โลก และดาวอังคาร"
+            },
+            {
+                id: "solar017",
+                difficulty: "medium",
+                question: "เติมดาวเคราะห์ที่หายไป: ดาวศุกร์ -> [?] -> ดาวอังคาร -> [?]",
+                items: ["jupiter", "earth"],
+                correctOrder: ["earth", "jupiter"],
+                planetData: {
+                    earth: { th: "โลก", en: "Earth" },
+                    jupiter: { th: "ดาวพฤหัสบดี", en: "Jupiter" }
+                },
+                explanation: "ถัดจากดาวศุกร์คือ โลก (ลำดับ 3) และถัดจากดาวอังคารคือ ดาวพฤหัสบดี (ลำดับ 5)"
+            },
+            {
+                id: "solar018",
+                difficulty: "medium",
+                question: "เรียงดาวเคราะห์ตั้งแต่ลำดับที่ 3 ถึงลำดับที่ 6 จากดวงอาทิตย์",
+                items: ["saturn", "earth", "jupiter", "mars"],
+                correctOrder: ["earth", "mars", "jupiter", "saturn"],
+                planetData: {
+                    earth: { th: "โลก", en: "Earth" },
+                    mars: { th: "ดาวอังคาร", en: "Mars" },
+                    jupiter: { th: "ดาวพฤหัสบดี", en: "Jupiter" },
+                    saturn: { th: "ดาวเสาร์", en: "Saturn" }
+                },
+                explanation: "ลำดับที่ 3 ถึง 6 ได้แก่ โลก ดาวอังคาร ดาวพฤหัสบดี และดาวเสาร์"
+            },
+            {
+                id: "solar019",
+                difficulty: "medium",
+                question: "เรียงดาวเคราะห์ตั้งแต่ลำดับที่ 5 ถึงลำดับที่ 8 จากดวงอาทิตย์",
+                items: ["uranus", "jupiter", "neptune", "saturn"],
+                correctOrder: ["jupiter", "saturn", "uranus", "neptune"],
+                planetData: {
+                    jupiter: { th: "ดาวพฤหัสบดี", en: "Jupiter" },
+                    saturn: { th: "ดาวเสาร์", en: "Saturn" },
+                    uranus: { th: "ดาวยูเรนัส", en: "Uranus" },
+                    neptune: { th: "ดาวเนปจูน", en: "Neptune" }
+                },
+                explanation: "ลำดับที่ 5 ถึง 8 คือกลุ่มดาวเคราะห์ยักษ์นอกแถบดาวเคราะห์น้อย ได้แก่ ดาวพฤหัสบดี ดาวเสาร์ ดาวยูเรนัส และดาวเนปจูน"
+            },
+            {
+                id: "solar020",
+                difficulty: "medium",
+                question: "เติมดาวเคราะห์ยักษ์แก๊ส 2 ดวงแรก: [?] -> [?] -> ดาวยูเรนัส",
+                items: ["saturn", "jupiter"],
+                correctOrder: ["jupiter", "saturn"],
+                planetData: {
+                    jupiter: { th: "ดาวพฤหัสบดี", en: "Jupiter" },
+                    saturn: { th: "ดาวเสาร์", en: "Saturn" }
+                },
+                explanation: "ดาวเคราะห์ยักษ์แก๊ส 2 ดวงแรกคือ ดาวพฤหัสบดี และดาวเสาร์ ก่อนถึงดาวยูเรนัส"
+            },
+            {
+                id: "solar021",
+                difficulty: "medium",
+                question: "เรียงดาวเคราะห์ 3 ดวงที่อยู่ถัดจากแถบดาวเคราะห์น้อยออกไป",
+                items: ["uranus", "jupiter", "saturn"],
+                correctOrder: ["jupiter", "saturn", "uranus"],
+                planetData: {
+                    jupiter: { th: "ดาวพฤหัสบดี", en: "Jupiter" },
+                    saturn: { th: "ดาวเสาร์", en: "Saturn" },
+                    uranus: { th: "ดาวยูเรนัส", en: "Uranus" }
+                },
+                explanation: "เรียงตามระยะถัดออกไปคือ ดาวพฤหัสบดี ดาวเสาร์ และดาวยูเรนัส"
+            },
+            {
+                id: "solar022",
+                difficulty: "medium",
+                question: "เรียงดาวเคราะห์ที่มีวงแหวนโดดเด่นและยักษ์น้ำแข็งตามลำดับ",
+                items: ["uranus", "saturn", "neptune"],
+                correctOrder: ["saturn", "uranus", "neptune"],
+                planetData: {
+                    saturn: { th: "ดาวเสาร์", en: "Saturn" },
+                    uranus: { th: "ดาวยูเรนัส", en: "Uranus" },
+                    neptune: { th: "ดาวเนปจูน", en: "Neptune" }
+                },
+                explanation: "ดาวเสาร์มีวงแหวนสว่างสวยงามที่สุด ถัดไปคือ ดาวยูเรนัส และดาวเนปจูน"
+            },
+            {
+                id: "solar023",
+                difficulty: "medium",
+                question: "เติมดาวเคราะห์รอบดาวอังคาร: โลก -> (ดาวอังคาร) -> [?]",
+                items: ["jupiter"],
+                correctOrder: ["jupiter"],
+                planetData: {
+                    jupiter: { th: "ดาวพฤหัสบดี", en: "Jupiter" }
+                },
+                explanation: "ดาวเคราะห์ที่อยู่ถัดจากดาวอังคารออกไปข้างนอกคือ ดาวพฤหัสบดี"
+            },
+            {
+                id: "solar024",
+                difficulty: "hard",
+                question: "เรียงลำดับดาวเคราะห์ 5 ดวงนี้จากใกล้ดวงอาทิตย์ไปไกลที่สุด",
+                items: ["jupiter", "venus", "neptune", "mercury", "mars"],
+                correctOrder: ["mercury", "venus", "mars", "jupiter", "neptune"],
+                planetData: {
+                    mercury: { th: "ดาวพุธ", en: "Mercury" },
+                    venus: { th: "ดาวศุกร์", en: "Venus" },
+                    mars: { th: "ดาวอังคาร", en: "Mars" },
+                    jupiter: { th: "ดาวพฤหัสบดี", en: "Jupiter" },
+                    neptune: { th: "ดาวเนปจูน", en: "Neptune" }
+                },
+                explanation: "ลำดับความถูกต้อง: ดาวพุธ (1) -> ดาวศุกร์ (2) -> ดาวอังคาร (4) -> ดาวพฤหัสบดี (5) -> ดาวเนปจูน (8)"
+            },
+            {
+                id: "solar025",
+                difficulty: "hard",
+                question: "เรียงลำดับดาวเคราะห์ 5 ดวงนี้จากใกล้ดวงอาทิตย์ไปไกลที่สุด",
+                items: ["saturn", "earth", "uranus", "venus", "jupiter"],
+                correctOrder: ["venus", "earth", "jupiter", "saturn", "uranus"],
+                planetData: {
+                    venus: { th: "ดาวศุกร์", en: "Venus" },
+                    earth: { th: "โลก", en: "Earth" },
+                    jupiter: { th: "ดาวพฤหัสบดี", en: "Jupiter" },
+                    saturn: { th: "ดาวเสาร์", en: "Saturn" },
+                    uranus: { th: "ดาวยูเรนัส", en: "Uranus" }
+                },
+                explanation: "ลำดับความถูกต้อง: ดาวศุกร์ (2) -> โลก (3) -> ดาวพฤหัสบดี (5) -> ดาวเสาร์ (6) -> ดาวยูเรนัส (7)"
+            },
+            {
+                id: "solar026",
+                difficulty: "hard",
+                question: "เรียงดาวเคราะห์ 6 ดวงแรกตามลำดับระยะทางจากดวงอาทิตย์",
+                items: ["mars", "mercury", "saturn", "venus", "jupiter", "earth"],
+                correctOrder: ["mercury", "venus", "earth", "mars", "jupiter", "saturn"],
+                planetData: {
+                    mercury: { th: "ดาวพุธ", en: "Mercury" },
+                    venus: { th: "ดาวศุกร์", en: "Venus" },
+                    earth: { th: "โลก", en: "Earth" },
+                    mars: { th: "ดาวอังคาร", en: "Mars" },
+                    jupiter: { th: "ดาวพฤหัสบดี", en: "Jupiter" },
+                    saturn: { th: "ดาวเสาร์", en: "Saturn" }
+                },
+                explanation: "ดาวเคราะห์ 6 ดวงแรกเรียงเป็น ดาวพุธ ดาวศุกร์ โลก ดาวอังคาร ดาวพฤหัสบดี และดาวเสาร์"
+            },
+            {
+                id: "solar027",
+                difficulty: "hard",
+                question: "เรียงดาวเคราะห์ย้อนกลับ! จากไกลดวงอาทิตย์ที่สุดไปหาใกล้ดวงอาทิตย์ (4 ดวงนอกสุด)",
+                items: ["jupiter", "neptune", "saturn", "uranus"],
+                correctOrder: ["neptune", "uranus", "saturn", "jupiter"],
+                planetData: {
+                    neptune: { th: "ดาวเนปจูน", en: "Neptune" },
+                    uranus: { th: "ดาวยูเรนัส", en: "Uranus" },
+                    saturn: { th: "ดาวเสาร์", en: "Saturn" },
+                    jupiter: { th: "ดาวพฤหัสบดี", en: "Jupiter" }
+                },
+                explanation: "ย้อนกลับจากไกลสุด: ดาวเนปจูน (8) -> ดาวยูเรนัส (7) -> ดาวเสาร์ (6) -> ดาวพฤหัสบดี (5)"
+            },
+            {
+                id: "solar028",
+                difficulty: "hard",
+                question: "จัดเรียงดาวเคราะห์ชั้นนอกทั้งหมด 4 ดวงให้ถูกต้องตามวงโคจร",
+                items: ["neptune", "jupiter", "uranus", "saturn"],
+                correctOrder: ["jupiter", "saturn", "uranus", "neptune"],
+                planetData: {
+                    jupiter: { th: "ดาวพฤหัสบดี", en: "Jupiter" },
+                    saturn: { th: "ดาวเสาร์", en: "Saturn" },
+                    uranus: { th: "ดาวยูเรนัส", en: "Uranus" },
+                    neptune: { th: "ดาวเนปจูน", en: "Neptune" }
+                },
+                explanation: "ดาวเคราะห์ชั้นนอกเริ่มจาก ดาวพฤหัสบดี ดาวเสาร์ ดาวยูเรนัส และดาวเนปจูน"
+            },
+            {
+                id: "solar029",
+                difficulty: "hard",
+                question: "เรียงลำดับดาวเคราะห์ 5 ดวงนี้: ดาวพุธ โลก ดาวเสาร์ ดาวยูเรนัส ดาวเนปจูน",
+                items: ["neptune", "saturn", "mercury", "uranus", "earth"],
+                correctOrder: ["mercury", "earth", "saturn", "uranus", "neptune"],
+                planetData: {
+                    mercury: { th: "ดาวพุธ", en: "Mercury" },
+                    earth: { th: "โลก", en: "Earth" },
+                    saturn: { th: "ดาวเสาร์", en: "Saturn" },
+                    uranus: { th: "ดาวยูเรนัส", en: "Uranus" },
+                    neptune: { th: "ดาวเนปจูน", en: "Neptune" }
+                },
+                explanation: "ลำดับความถูกต้อง: ดาวพุธ (1) -> โลก (3) -> ดาวเสาร์ (6) -> ดาวยูเรนัส (7) -> ดาวเนปจูน (8)"
+            },
+            {
+                id: "solar030",
+                difficulty: "hard",
+                question: "จัดเรียงดาวเคราะห์ทั้ง 8 ดวงในระบบสุริยะจักรวาลจากใกล้ไปไกลที่สุด!",
+                items: ["neptune", "mars", "mercury", "uranus", "venus", "jupiter", "earth", "saturn"],
+                correctOrder: ["mercury", "venus", "earth", "mars", "jupiter", "saturn", "uranus", "neptune"],
+                planetData: {
+                    mercury: { th: "ดาวพุธ", en: "Mercury" },
+                    venus: { th: "ดาวศุกร์", en: "Venus" },
+                    earth: { th: "โลก", en: "Earth" },
+                    mars: { th: "ดาวอังคาร", en: "Mars" },
+                    jupiter: { th: "ดาวพฤหัสบดี", en: "Jupiter" },
+                    saturn: { th: "ดาวเสาร์", en: "Saturn" },
+                    uranus: { th: "ดาวยูเรนัส", en: "Uranus" },
+                    neptune: { th: "ดาวเนปจูน", en: "Neptune" }
+                },
+                explanation: "ดาวเคราะห์ทั้ง 8 ดวงเรียงสมบูรณ์: ดาวพุธ ดาวศุกร์ โลก ดาวอังคาร ดาวพฤหัสบดี ดาวเสาร์ ดาวยูเรนัส และดาวเนปจูน"
+            }
+        ];
+
+        function validateQuestionBank() {
+            if (!Array.isArray(QUESTION_BANK) || QUESTION_BANK.length < 30) {
+                console.error("Question Bank must contain at least 30 questions.");
+                return false;
+            }
+            const ids = new Set();
+            for (let i = 0; i < QUESTION_BANK.length; i++) {
+                const q = QUESTION_BANK[i];
+                if (!q.id || ids.has(q.id)) {
+                    console.error(`Duplicate or missing ID at index ${i}: ${q.id}`);
+                    return false;
+                }
+                ids.add(q.id);
+                if (!["easy", "medium", "hard"].includes(q.difficulty)) {
+                    console.error(`Invalid difficulty in ${q.id}`);
+                    return false;
+                }
+                if (!q.items || !q.correctOrder || q.items.length !== q.correctOrder.length) {
+                    console.error(`Mismatched items/correctOrder length in ${q.id}`);
+                    return false;
+                }
+                const sortedItems = [...q.items].sort();
+                const sortedCorrect = [...q.correctOrder].sort();
+                if (JSON.stringify(sortedItems) !== JSON.stringify(sortedCorrect)) {
+                    console.error(`Items and correctOrder sets do not match in ${q.id}`);
+                    return false;
+                }
+                for (const key of q.items) {
+                    if (!q.planetData || !q.planetData[key] || !q.planetData[key].th || !q.planetData[key].en) {
+                        console.error(`Missing planetData for key '${key}' in ${q.id}`);
+                        return false;
+                    }
+                }
+                if (!q.explanation || typeof q.explanation !== 'string') {
+                    console.error(`Missing explanation in ${q.id}`);
+                    return false;
+                }
+            }
+            console.log(`✅ Question Bank validated successfully (${QUESTION_BANK.length} missions).`);
+            return true;
+        }
+
+        const LEADERBOARD_KEY = "arSolarSystemOrbitLeaderboard";
+
+        const STATE = {
+            mode: 'start', // 'start', 'ar', 'touch', 'end'
+            playerName: 'นักสำรวจ',
+            questions: [],
+            currentQuestionIdx: 0,
+            score: 0,
+            totalCorrect: 0,
+            totalWrong: 0,
+            questionScore: 100,
+            hintUsed: false,
+            startTime: 0,
+            endTime: 0,
+            
+            // Hand tracking state
+            hand: {
+                active: false,
+                x: -100,
+                y: -100,
+                smoothedX: -100,
+                smoothedY: -100,
+                isPinched: false,
+                wasPinched: false,
+                grabbedCard: null,
+                hoverCard: null,
+                hoverSlot: null
+            },
+
+            // Mouse/Touch fallback state
+            pointer: {
+                x: -100,
+                y: -100,
+                isDown: false,
+                grabbedCard: null
+            },
+
+            // Layout geometries
+            cards: [],
+            slots: [],
+            particles: [],
+            starField: [],
+
+            // Canvas & Video dimensions
+            canvasW: window.innerWidth,
+            canvasH: window.innerHeight,
+            cameraActive: false
+        };
+
+        // Leaderboard helper functions
+        function getLeaderboard() {
+            try {
+                const data = localStorage.getItem(LEADERBOARD_KEY);
+                return data ? JSON.parse(data) : [];
+            } catch (e) {
+                console.error("LocalStorage access error", e);
+                return [];
+            }
+        }
+
+        function saveLeaderboard(entry) {
+            try {
+                let list = getLeaderboard();
+                // Check if player name already exists with better score
+                const existingIdx = list.findIndex(item => item.name.trim().toLowerCase() === entry.name.trim().toLowerCase());
+                if (existingIdx >= 0) {
+                    if (entry.score > list[existingIdx].score) {
+                        list[existingIdx] = entry; // Update with higher score
+                    }
+                } else {
+                    list.push(entry);
+                }
+
+                // Sort by score desc, correct desc, wrong asc, time asc
+                list.sort((a, b) => {
+                    if (b.score !== a.score) return b.score - a.score;
+                    if (b.correct !== a.correct) return b.correct - a.correct;
+                    if (a.wrong !== b.wrong) return a.wrong - b.wrong;
+                    return a.timeSec - b.timeSec;
+                });
+
+                // Limit to top 50 entries
+                if (list.length > 50) list = list.slice(0, 50);
+
+                localStorage.setItem(LEADERBOARD_KEY, JSON.stringify(list));
+            } catch (e) {
+                console.error("Save leaderboard error", e);
+            }
+        }
+
+        function renderLeaderboardTables() {
+            const list = getLeaderboard().slice(0, 10);
+            
+            const renderTable = (elementId) => {
+                const tbody = document.getElementById(elementId);
+                if (!tbody) return;
+                tbody.innerHTML = '';
+
+                if (list.length === 0) {
+                    tbody.innerHTML = `<tr><td colspan="5" class="p-3 text-center text-slate-500 italic">ยังไม่มีข้อมูลสถิติ ร่วมเป็นคนแรก!</td></tr>`;
+                    return;
+                }
+
+                list.forEach((item, index) => {
+                    const tr = document.createElement('tr');
+                    let rankColor = "text-slate-300";
+                    let rankBadge = `${index + 1}`;
+
+                    if (index === 0) { rankColor = "text-amber-300 font-extrabold"; rankBadge = "🥇"; }
+                    else if (index === 1) { rankColor = "text-slate-200 font-extrabold"; rankBadge = "🥈"; }
+                    else if (index === 2) { rankColor = "text-amber-600 font-extrabold"; rankBadge = "🥉"; }
+
+                    tr.className = index < 3 ? "bg-cyan-950/30" : "";
+                    
+                    const timeFormatted = formatTime(item.timeSec || 0);
+
+                    tr.innerHTML = `
+                        <td class="p-1 font-bold ${rankColor}">${rankBadge}</td>
+                        <td class="p-1 font-medium text-slate-200 truncate max-w-[90px]">${escapeHTML(item.name)}</td>
+                        <td class="p-1 text-center font-semibold text-emerald-400">${item.correct}/${item.total}</td>
+                        ${elementId === 'end-leaderboard-body' ? `<td class="p-1 text-center text-slate-400 text-[10px]">${timeFormatted}</td>` : ''}
+                        <td class="p-1 text-right font-extrabold text-yellow-300">${item.score}</td>
+                    `;
+                    tbody.appendChild(tr);
+                });
+            };
+
+            renderTable('start-leaderboard-body');
+            renderTable('end-leaderboard-body');
+        }
+
+        function escapeHTML(str) {
+            return String(str).replace(/[&<>"']/g, function(m) {
+                return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[m];
+            });
+        }
+
+        function formatTime(seconds) {
+            const m = Math.floor(seconds / 60).toString().padStart(2, '0');
+            const s = (seconds % 60).toString().padStart(2, '0');
+            return `${m}:${s}`;
+        }
+
+        const canvas = document.getElementById('game-canvas');
+        const ctx = canvas.getContext('2d');
+        const videoElement = document.getElementById('input-video');
+
+        function resizeCanvas() {
+            STATE.canvasW = window.innerWidth;
+            STATE.canvasH = window.innerHeight;
+            canvas.width = STATE.canvasW;
+            canvas.height = STATE.canvasH;
+            initStarField();
+            if (STATE.mode === 'ar' || STATE.mode === 'touch') {
+                repositionLayout();
+            }
+        }
+        window.addEventListener('resize', resizeCanvas);
+
+        // Generate background stars for space ambient
+        function initStarField() {
+            STATE.starField = [];
+            const count = Math.min(Math.floor((STATE.canvasW * STATE.canvasH) / 4000), 180);
+            for (let i = 0; i < count; i++) {
+                STATE.starField.push({
+                    x: Math.random() * STATE.canvasW,
+                    y: Math.random() * STATE.canvasH,
+                    radius: Math.random() * 1.8 + 0.3,
+                    alpha: Math.random() * 0.8 + 0.2,
+                    speed: Math.random() * 0.02 + 0.005
+                });
+            }
+        }
+
+        // Procedural Planet Renderer using 2D Canvas Gradients & Circles (2.5D shading)
+        function drawPlanetGraphic(ctx, x, y, radius, type, rotationAngle = 0) {
+            ctx.save();
+            ctx.translate(x, y);
+
+            // Light source offset for 2.5D sphere effect (top-left light source)
+            const lightX = -radius * 0.35;
+            const lightY = -radius * 0.35;
+
+            switch (type) {
+                case 'mercury': {
+                    // Grey cratered rocky body
+                    const grad = ctx.createRadialGradient(lightX, lightY, radius * 0.1, 0, 0, radius);
+                    grad.addColorStop(0, '#e5e7eb');
+                    grad.addColorStop(0.6, '#9ca3af');
+                    grad.addColorStop(1, '#374151');
+                    ctx.beginPath(); ctx.arc(0, 0, radius, 0, Math.PI * 2); ctx.fillStyle = grad; ctx.fill();
+                    // Craters
+                    ctx.fillStyle = 'rgba(55, 65, 81, 0.4)';
+                    ctx.beginPath(); ctx.arc(-radius * 0.3, radius * 0.2, radius * 0.18, 0, Math.PI * 2); ctx.fill();
+                    ctx.beginPath(); ctx.arc(radius * 0.2, -radius * 0.1, radius * 0.12, 0, Math.PI * 2); ctx.fill();
+                    break;
+                }
+                case 'venus': {
+                    // Thick yellowish atmosphere
+                    const grad = ctx.createRadialGradient(lightX, lightY, radius * 0.1, 0, 0, radius);
+                    grad.addColorStop(0, '#fef08a');
+                    grad.addColorStop(0.5, '#fde047');
+                    grad.addColorStop(1, '#ca8a04');
+                    ctx.beginPath(); ctx.arc(0, 0, radius, 0, Math.PI * 2); ctx.fillStyle = grad; ctx.fill();
+                    break;
+                }
+                case 'earth': {
+                    // Blue ocean + green continents + white cloud swirl
+                    const grad = ctx.createRadialGradient(lightX, lightY, radius * 0.1, 0, 0, radius);
+                    grad.addColorStop(0, '#60a5fa');
+                    grad.addColorStop(0.6, '#2563eb');
+                    grad.addColorStop(1, '#1e3a8a');
+                    ctx.beginPath(); ctx.arc(0, 0, radius, 0, Math.PI * 2); ctx.fillStyle = grad; ctx.fill();
+
+                    // Continents overlay (clip to planet)
+                    ctx.save();
+                    ctx.beginPath(); ctx.arc(0, 0, radius * 0.96, 0, Math.PI * 2); ctx.clip();
+                    ctx.fillStyle = '#16a34a';
+                    ctx.rotate(rotationAngle);
+                    ctx.beginPath(); ctx.arc(-radius * 0.2, -radius * 0.1, radius * 0.4, 0, Math.PI * 2); ctx.fill();
+                    ctx.beginPath(); ctx.arc(radius * 0.3, radius * 0.3, radius * 0.35, 0, Math.PI * 2); ctx.fill();
+                    // Clouds
+                    ctx.fillStyle = 'rgba(255, 255, 255, 0.5)';
+                    ctx.beginPath(); ctx.arc(0, -radius * 0.3, radius * 0.5, 0, Math.PI * 2); ctx.fill();
+                    ctx.restore();
+                    break;
+                }
+                case 'mars': {
+                    // Red/rust atmosphere with ice cap
+                    const grad = ctx.createRadialGradient(lightX, lightY, radius * 0.1, 0, 0, radius);
+                    grad.addColorStop(0, '#f87171');
+                    grad.addColorStop(0.6, '#dc2626');
+                    grad.addColorStop(1, '#7f1d1d');
+                    ctx.beginPath(); ctx.arc(0, 0, radius, 0, Math.PI * 2); ctx.fillStyle = grad; ctx.fill();
+                    // Polar ice cap
+                    ctx.fillStyle = '#ffffff';
+                    ctx.beginPath(); ctx.arc(0, -radius * 0.85, radius * 0.25, 0, Math.PI * 2); ctx.fill();
+                    break;
+                }
+                case 'jupiter': {
+                    // Giant striped orange/cream band atmosphere + Great Red Spot
+                    const grad = ctx.createRadialGradient(lightX, lightY, radius * 0.1, 0, 0, radius);
+                    grad.addColorStop(0, '#fed7aa');
+                    grad.addColorStop(0.7, '#ea580c');
+                    grad.addColorStop(1, '#7c2d12');
+                    ctx.beginPath(); ctx.arc(0, 0, radius, 0, Math.PI * 2); ctx.fillStyle = grad; ctx.fill();
+
+                    // Atmospheric stripes
+                    ctx.save();
+                    ctx.beginPath(); ctx.arc(0, 0, radius * 0.98, 0, Math.PI * 2); ctx.clip();
+                    ctx.fillStyle = 'rgba(120, 53, 15, 0.35)';
+                    ctx.fillRect(-radius, -radius * 0.3, radius * 2, radius * 0.25);
+                    ctx.fillRect(-radius, radius * 0.15, radius * 2, radius * 0.2);
+                    // Great Red Spot
+                    ctx.fillStyle = '#b91c1c';
+                    ctx.beginPath(); ctx.ellipse(radius * 0.3, radius * 0.2, radius * 0.25, radius * 0.15, 0, 0, Math.PI * 2); ctx.fill();
+                    ctx.restore();
+                    break;
+                }
+                case 'saturn': {
+                    // Saturn's Ring back half
+                    ctx.save();
+                    ctx.rotate(0.3);
+                    ctx.scale(1, 0.32);
+                    ctx.beginPath();
+                    ctx.arc(0, 0, radius * 1.9, Math.PI, 0, false);
+                    ctx.lineWidth = radius * 0.5;
+                    ctx.strokeStyle = 'rgba(253, 224, 71, 0.6)';
+                    ctx.stroke();
+                    ctx.restore();
+
+                    // Golden body
+                    const grad = ctx.createRadialGradient(lightX, lightY, radius * 0.1, 0, 0, radius);
+                    grad.addColorStop(0, '#fef08a');
+                    grad.addColorStop(0.6, '#eab308');
+                    grad.addColorStop(1, '#713f12');
+                    ctx.beginPath(); ctx.arc(0, 0, radius, 0, Math.PI * 2); ctx.fillStyle = grad; ctx.fill();
+
+                    // Saturn's Ring front half
+                    ctx.save();
+                    ctx.rotate(0.3);
+                    ctx.scale(1, 0.32);
+                    ctx.beginPath();
+                    ctx.arc(0, 0, radius * 1.9, 0, Math.PI, false);
+                    ctx.lineWidth = radius * 0.5;
+                    ctx.strokeStyle = 'rgba(250, 204, 21, 0.85)';
+                    ctx.stroke();
+                    ctx.restore();
+                    break;
+                }
+                case 'uranus': {
+                    // Cyan smooth ice giant with faint ring
+                    const grad = ctx.createRadialGradient(lightX, lightY, radius * 0.1, 0, 0, radius);
+                    grad.addColorStop(0, '#a5f3fc');
+                    grad.addColorStop(0.7, '#06b6d4');
+                    grad.addColorStop(1, '#164e63');
+                    ctx.beginPath(); ctx.arc(0, 0, radius, 0, Math.PI * 2); ctx.fillStyle = grad; ctx.fill();
+
+                    // Vertical faint ring
+                    ctx.save();
+                    ctx.rotate(1.2);
+                    ctx.scale(1, 0.2);
+                    ctx.beginPath(); ctx.arc(0, 0, radius * 1.5, 0, Math.PI * 2);
+                    ctx.lineWidth = 3; ctx.strokeStyle = 'rgba(165, 243, 252, 0.5)'; ctx.stroke();
+                    ctx.restore();
+                    break;
+                }
+                case 'neptune': {
+                    // Deep cobalt blue ice giant with dark spot
+                    const grad = ctx.createRadialGradient(lightX, lightY, radius * 0.1, 0, 0, radius);
+                    grad.addColorStop(0, '#93c5fd');
+                    grad.addColorStop(0.6, '#2563eb');
+                    grad.addColorStop(1, '#1e1b4b');
+                    ctx.beginPath(); ctx.arc(0, 0, radius, 0, Math.PI * 2); ctx.fillStyle = grad; ctx.fill();
+
+                    // Dark storm spot
+                    ctx.fillStyle = 'rgba(15, 23, 42, 0.5)';
+                    ctx.beginPath(); ctx.ellipse(-radius * 0.2, radius * 0.1, radius * 0.2, radius * 0.12, 0, 0, Math.PI * 2); ctx.fill();
+                    break;
+                }
+                default: {
+                    // Generic placeholder planet
+                    const grad = ctx.createRadialGradient(lightX, lightY, radius * 0.1, 0, 0, radius);
+                    grad.addColorStop(0, '#cbd5e1');
+                    grad.addColorStop(1, '#475569');
+                    ctx.beginPath(); ctx.arc(0, 0, radius, 0, Math.PI * 2); ctx.fillStyle = grad; ctx.fill();
+                }
+            }
+
+            ctx.restore();
+        }
+
+        function shuffleArray(array) {
+            const arr = [...array];
+            for (let i = arr.length - 1; i > 0; i--) {
+                const j = Math.floor(Math.random() * (i + 1));
+                [arr[i], arr[j]] = [arr[j], arr[i]];
+            }
+            return arr;
+        }
+
+        function pickQuestionsForSession() {
+            // Pick 4 Easy, 4 Medium, 2 Hard
+            const easy = shuffleArray(QUESTION_BANK.filter(q => q.difficulty === 'easy')).slice(0, 4);
+            const medium = shuffleArray(QUESTION_BANK.filter(q => q.difficulty === 'medium')).slice(0, 4);
+            const hard = shuffleArray(QUESTION_BANK.filter(q => q.difficulty === 'hard')).slice(0, 2);
+
+            STATE.questions = [...easy, ...medium, ...hard];
+            STATE.currentQuestionIdx = 0;
+            STATE.score = 0;
+            STATE.totalCorrect = 0;
+            STATE.totalWrong = 0;
+            STATE.startTime = Date.now();
+        }
+
+        function setupCurrentQuestion() {
+            const q = STATE.questions[STATE.currentQuestionIdx];
+            if (!q) return;
+
+            STATE.questionScore = 100;
+            STATE.hintUsed = false;
+
+            // Update UI HUD text
+            document.getElementById('hud-question-num').textContent = `${STATE.currentQuestionIdx + 1}/${STATE.questions.length}`;
+            document.getElementById('hud-total-score').textContent = STATE.score;
+            document.getElementById('hud-question-text').textContent = q.question;
+            document.getElementById('hud-progress-bar').style.width = `${((STATE.currentQuestionIdx + 1) / STATE.questions.length) * 100}%`;
+
+            const diffTag = document.getElementById('hud-difficulty-tag');
+            if (q.difficulty === 'easy') {
+                diffTag.textContent = 'ระดับ: ง่าย';
+                diffTag.className = "px-2 py-0.5 rounded bg-emerald-500/20 text-emerald-300 border border-emerald-500/30 text-xs";
+            } else if (q.difficulty === 'medium') {
+                diffTag.textContent = 'ระดับ: ปานกลาง';
+                diffTag.className = "px-2 py-0.5 rounded bg-yellow-500/20 text-yellow-300 border border-yellow-500/30 text-xs";
+            } else {
+                diffTag.textContent = 'ระดับ: ท้าทาย';
+                diffTag.className = "px-2 py-0.5 rounded bg-rose-500/20 text-rose-300 border border-rose-500/30 text-xs";
+            }
+
+            // Create Orbit Slots & Planet Cards layout
+            repositionLayout();
+        }
+
+        function repositionLayout() {
+            const q = STATE.questions[STATE.currentQuestionIdx];
+            if (!q) return;
+
+            const W = STATE.canvasW;
+            const H = STATE.canvasH;
+
+            const slotCount = q.correctOrder.length;
+            STATE.slots = [];
+            STATE.cards = [];
+
+            // Calculate center positions
+            const isMobile = W < 640;
+            const centerY = H * 0.42;
+
+            // Slot radius & Planet radii configuration
+            const planetRadiusMap = {
+                mercury: 16, venus: 22, earth: 24, mars: 18,
+                jupiter: 36, saturn: 32, uranus: 26, neptune: 25
+            };
+
+            // Calculate Orbit Slot positions (horizontally aligned or 2 rows on small screen)
+            if (isMobile && slotCount > 4) {
+                // Two rows
+                const row1Count = Math.ceil(slotCount / 2);
+                const row2Count = slotCount - row1Count;
+                const spacingX = Math.min(W / (row1Count + 1), 110);
+
+                for (let i = 0; i < slotCount; i++) {
+                    const isRow1 = i < row1Count;
+                    const rowIdx = isRow1 ? i : i - row1Count;
+                    const countInRow = isRow1 ? row1Count : row2Count;
+                    const startX = (W - (countInRow - 1) * spacingX) / 2;
+                    
+                    STATE.slots.push({
+                        idx: i,
+                        x: startX + rowIdx * spacingX,
+                        y: centerY + (isRow1 ? -50 : 50),
+                        radius: 36,
+                        occupiedCard: null,
+                        targetKey: q.correctOrder[i]
+                    });
+                }
+            } else {
+                // Single Arc/Row
+                const spacingX = Math.min((W * 0.85) / (slotCount + 1), 125);
+                const startX = (W - (slotCount - 1) * spacingX) / 2;
+
+                for (let i = 0; i < slotCount; i++) {
+                    STATE.slots.push({
+                        idx: i,
+                        x: startX + i * spacingX,
+                        y: centerY,
+                        radius: Math.min(spacingX * 0.38, 42),
+                        occupiedCard: null,
+                        targetKey: q.correctOrder[i]
+                    });
+                }
+            }
+
+            // Shuffle initial items for planet pool cards
+            const shuffledItems = shuffleArray(q.items);
+            const cardCount = shuffledItems.length;
+            const cardSpacingX = Math.min((W * 0.9) / cardCount, 130);
+            const cardStartX = (W - (cardCount - 1) * cardSpacingX) / 2;
+            const cardY = H * 0.80;
+
+            shuffledItems.forEach((planetKey, i) => {
+                const info = q.planetData[planetKey];
+                const r = planetRadiusMap[planetKey] || 24;
+
+                STATE.cards.push({
+                    key: planetKey,
+                    th: info.th,
+                    en: info.en,
+                    homeX: cardStartX + i * cardSpacingX,
+                    homeY: cardY,
+                    x: cardStartX + i * cardSpacingX,
+                    y: cardY,
+                    radius: r,
+                    slot: null, // Assigned slot object or null
+                    isDragging: false,
+                    rotationAngle: Math.random() * Math.PI * 2
+                });
+            });
+        }
+
+        let hands = null;
+        let camera = null;
+
+        function initMediaPipe() {
+            document.getElementById('loading-overlay').classList.remove('hidden');
+            document.getElementById('loading-title').textContent = "กำลังเชื่อมต่อระบบกล้อง AR...";
+
+            try {
+                hands = new Hands({
+                    locateFile: (file) => `https://cdn.jsdelivr.net/npm/@mediapipe/hands/${file}`
+                });
+
+                hands.setOptions({
+                    maxNumHands: 1,
+                    modelComplexity: 1,
+                    minDetectionConfidence: 0.65,
+                    minTrackingConfidence: 0.65
+                });
+
+                hands.onResults(onHandResults);
+
+                camera = new Camera(videoElement, {
+                    onFrame: async () => {
+                        if (STATE.mode === 'ar') {
+                            await hands.send({ image: videoElement });
+                        }
+                    },
+                    width: 640,
+                    height: 480,
+                    facingMode: 'user'
+                });
+
+                camera.start().then(() => {
+                    STATE.cameraActive = true;
+                    document.getElementById('loading-overlay').classList.add('hidden');
+                    document.getElementById('input-video').classList.remove('hidden');
+                    startMatch('ar');
+                }).catch(err => {
+                    console.warn("Camera access denied or unhandled", err);
+                    alert("ไม่สามารถเข้าถึงกล้องได้ ระบบจะสลับไปยังโหมดสัมผัส/เม้าส์อัตโนมัติ");
+                    document.getElementById('loading-overlay').classList.add('hidden');
+                    startMatch('touch');
+                });
+            } catch (err) {
+                console.error("MediaPipe initialization error", err);
+                document.getElementById('loading-overlay').classList.add('hidden');
+                startMatch('touch');
+            }
+        }
+
+        // Hand tracking results callback with Object-Cover aspect ratio mapping & Mirroring fix
+        function onHandResults(results) {
+            if (STATE.mode !== 'ar') return;
+
+            if (results.multiHandLandmarks && results.multiHandLandmarks.length > 0) {
+                STATE.hand.active = true;
+                const landmarks = results.multiHandLandmarks[0];
+                const indexTip = landmarks[8];
+                const thumbTip = landmarks[4];
+
+                // Coordinate Mapping for mirrored video with object-cover aspect ratio
+                let rawX = (1 - indexTip.x) * STATE.canvasW;
+                let rawY = indexTip.y * STATE.canvasH;
+
+                if (videoElement.videoWidth && videoElement.videoHeight) {
+                    const videoRatio = videoElement.videoWidth / videoElement.videoHeight;
+                    const canvasRatio = STATE.canvasW / STATE.canvasH;
+                    let drawW = STATE.canvasW;
+                    let drawH = STATE.canvasH;
+                    let offsetX = 0;
+                    let offsetY = 0;
+
+                    if (canvasRatio > videoRatio) {
+                        drawW = STATE.canvasW;
+                        drawH = STATE.canvasW / videoRatio;
+                        offsetY = (STATE.canvasH - drawH) / 2;
+                    } else {
+                        drawH = STATE.canvasH;
+                        drawW = STATE.canvasH * videoRatio;
+                        offsetX = (STATE.canvasW - drawW) / 2;
+                    }
+
+                    rawX = (1 - indexTip.x) * drawW + offsetX;
+                    rawY = indexTip.y * drawH + offsetY;
+                }
+
+                STATE.hand.x = rawX;
+                STATE.hand.y = rawY;
+
+                // Lerp Smoothing for finger cursor
+                if (STATE.hand.smoothedX < 0) {
+                    STATE.hand.smoothedX = rawX;
+                    STATE.hand.smoothedY = rawY;
+                } else {
+                    STATE.hand.smoothedX += (rawX - STATE.hand.smoothedX) * 0.4;
+                    STATE.hand.smoothedY += (rawY - STATE.hand.smoothedY) * 0.4;
+                }
+
+                // Pinch distance check (Index tip 8 & Thumb tip 4)
+                const dx = (indexTip.x - thumbTip.x) * STATE.canvasW;
+                const dy = (indexTip.y - thumbTip.y) * STATE.canvasH;
+                const pinchDistance = Math.hypot(dx, dy);
+
+                // Pinch Hysteresis Thresholds
+                if (!STATE.hand.isPinched && pinchDistance < 45) {
+                    STATE.hand.isPinched = true;
+                } else if (STATE.hand.isPinched && pinchDistance > 65) {
+                    STATE.hand.isPinched = false;
+                }
+            } else {
+                STATE.hand.active = false;
+                STATE.hand.isPinched = false;
+            }
+        }
+
+        function updateInteractionState() {
+            const cursorX = (STATE.mode === 'ar' && STATE.hand.active) ? STATE.hand.smoothedX : STATE.pointer.x;
+            const cursorY = (STATE.mode === 'ar' && STATE.hand.active) ? STATE.hand.smoothedY : STATE.pointer.y;
+            const isPinched = (STATE.mode === 'ar' && STATE.hand.active) ? STATE.hand.isPinched : STATE.pointer.isDown;
+
+            if (cursorX < 0 || cursorY < 0) return;
+
+            // Hover card detection
+            let hoverCard = null;
+            for (const card of STATE.cards) {
+                const dist = Math.hypot(cursorX - card.x, cursorY - card.y);
+                if (dist < card.radius + 20) {
+                    hoverCard = card;
+                    break;
+                }
+            }
+            STATE.hand.hoverCard = hoverCard;
+
+            // Drag Start
+            const activeGrabbed = STATE.hand.grabbedCard || STATE.pointer.grabbedCard;
+
+            if (isPinched && !activeGrabbed) {
+                if (hoverCard) {
+                    // Grab planet card
+                    if (STATE.mode === 'ar') STATE.hand.grabbedCard = hoverCard;
+                    else STATE.pointer.grabbedCard = hoverCard;
+
+                    hoverCard.isDragging = true;
+
+                    // If card was in a slot, free the slot
+                    if (hoverCard.slot) {
+                        hoverCard.slot.occupiedCard = null;
+                        hoverCard.slot = null;
+                    }
+                    sfx.grab();
+                } else {
+                    // Pinch in air (miss)
+                }
+            }
+
+            // Dragging update
+            const cardBeingDragged = STATE.hand.grabbedCard || STATE.pointer.grabbedCard;
+            if (cardBeingDragged && isPinched) {
+                cardBeingDragged.x = cursorX;
+                cardBeingDragged.y = cursorY;
+
+                // Check nearest slot highlight
+                let nearestSlot = null;
+                let minDist = 70;
+                for (const slot of STATE.slots) {
+                    const dist = Math.hypot(cursorX - slot.x, cursorY - slot.y);
+                    if (dist < minDist) {
+                        nearestSlot = slot;
+                        minDist = dist;
+                    }
+                }
+                STATE.hand.hoverSlot = nearestSlot;
+            }
+
+            // Drag Release / Drop
+            if (!isPinched && cardBeingDragged) {
+                cardBeingDragged.isDragging = false;
+
+                let targetSlot = STATE.hand.hoverSlot;
+
+                // If dropping into occupied slot, swap or return
+                if (targetSlot) {
+                    if (targetSlot.occupiedCard && targetSlot.occupiedCard !== cardBeingDragged) {
+                        // Swap
+                        const existingCard = targetSlot.occupiedCard;
+                        existingCard.slot = null;
+                        existingCard.x = existingCard.homeX;
+                        existingCard.y = existingCard.homeY;
+                    }
+
+                    targetSlot.occupiedCard = cardBeingDragged;
+                    cardBeingDragged.slot = targetSlot;
+                    cardBeingDragged.x = targetSlot.x;
+                    cardBeingDragged.y = targetSlot.y;
+                    sfx.drop();
+                } else {
+                    // Return to home position
+                    cardBeingDragged.slot = null;
+                    cardBeingDragged.x = cardBeingDragged.homeX;
+                    cardBeingDragged.y = cardBeingDragged.homeY;
+                    sfx.drop();
+                }
+
+                STATE.hand.grabbedCard = null;
+                STATE.pointer.grabbedCard = null;
+                STATE.hand.hoverSlot = null;
+            }
+        }
+
+        function mainDrawLoop() {
+            // Clear canvas
+            ctx.clearRect(0, 0, STATE.canvasW, STATE.canvasH);
+
+            // If not in AR mode, draw dark animated space background
+            if (STATE.mode !== 'ar') {
+                ctx.fillStyle = '#030712';
+                ctx.fillRect(0, 0, STATE.canvasW, STATE.canvasH);
+
+                // Stars
+                STATE.starField.forEach(star => {
+                    star.alpha += star.speed;
+                    if (star.alpha > 1 || star.alpha < 0.2) star.speed = -star.speed;
+                    ctx.fillStyle = `rgba(255, 255, 255, ${Math.abs(star.alpha)})`;
+                    ctx.beginPath();
+                    ctx.arc(star.x, star.y, star.radius, 0, Math.PI * 2);
+                    ctx.fill();
+                });
+            }
+
+            if (STATE.mode === 'ar' || STATE.mode === 'touch') {
+                // Draw Animated Sun on Left/Top background
+                drawSunCore(ctx);
+
+                // Update physical interaction states
+                updateInteractionState();
+
+                // Draw Orbit Slots
+                drawOrbitSlots(ctx);
+
+                // Draw Planet Cards
+                drawPlanetCards(ctx);
+
+                // Draw Cursor & Feedback
+                drawCursorFeedback(ctx);
+            }
+
+            requestAnimationFrame(mainDrawLoop);
+        }
+
+        // Render Glowing Sun Core on canvas
+        function drawSunCore(ctx) {
+            const time = Date.now() * 0.001;
+            const sunX = STATE.canvasW * 0.08;
+            const sunY = STATE.canvasH * 0.42;
+            const sunRadius = Math.min(STATE.canvasW, STATE.canvasH) * 0.12;
+
+            ctx.save();
+            // Sun Corona Glow
+            const glowGrad = ctx.createRadialGradient(sunX, sunY, sunRadius * 0.4, sunX, sunY, sunRadius * 2.2);
+            glowGrad.addColorStop(0, 'rgba(251, 146, 60, 0.6)');
+            glowGrad.addColorStop(0.5, 'rgba(245, 158, 11, 0.25)');
+            glowGrad.addColorStop(1, 'rgba(0, 0, 0, 0)');
+            ctx.fillStyle = glowGrad;
+            ctx.beginPath(); ctx.arc(sunX, sunY, sunRadius * 2.2, 0, Math.PI * 2); ctx.fill();
+
+            // Sun Core Body
+            const sunGrad = ctx.createRadialGradient(sunX - sunRadius * 0.2, sunY - sunRadius * 0.2, sunRadius * 0.1, sunX, sunY, sunRadius);
+            sunGrad.addColorStop(0, '#fef08a');
+            sunGrad.addColorStop(0.4, '#f59e0b');
+            sunGrad.addColorStop(1, '#ea580c');
+            ctx.beginPath(); ctx.arc(sunX, sunY, sunRadius, 0, Math.PI * 2); ctx.fillStyle = sunGrad; ctx.fill();
+
+            // Text Label "ดวงอาทิตย์"
+            ctx.fillStyle = '#fef08a';
+            ctx.font = 'bold 13px Kanit, sans-serif';
+            ctx.textAlign = 'center';
+            ctx.fillText('☀️ ดวงอาทิตย์ (Sun)', sunX, sunY + sunRadius + 22);
+            ctx.restore();
+        }
+
+        // Render Target Orbit Slots
+        function drawOrbitSlots(ctx) {
+            const time = Date.now() * 0.002;
+
+            STATE.slots.forEach((slot, index) => {
+                const isHovered = (STATE.hand.hoverSlot === slot);
+
+                ctx.save();
+                ctx.translate(slot.x, slot.y);
+
+                // Slot outer ring glow
+                ctx.beginPath();
+                ctx.arc(0, 0, slot.radius, 0, Math.PI * 2);
+                ctx.lineWidth = isHovered ? 3.5 : 2;
+                ctx.strokeStyle = isHovered ? '#00ff88' : 'rgba(56, 189, 248, 0.6)';
+                ctx.setLineDash([6, 6]);
+                ctx.lineDashOffset = -time * 10;
+                ctx.stroke();
+
+                // Slot background fill
+                ctx.fillStyle = isHovered ? 'rgba(0, 255, 136, 0.15)' : 'rgba(15, 23, 42, 0.55)';
+                ctx.beginPath();
+                ctx.arc(0, 0, slot.radius - 2, 0, Math.PI * 2);
+                ctx.fill();
+
+                // Slot Order Number Badge
+                if (!slot.occupiedCard) {
+                    ctx.fillStyle = 'rgba(148, 163, 184, 0.8)';
+                    ctx.font = 'bold 14px Kanit, sans-serif';
+                    ctx.textAlign = 'center';
+                    ctx.textBaseline = 'middle';
+                    ctx.fillText(`วงโคจรที่ ${index + 1}`, 0, 0);
+                }
+
+                ctx.restore();
+            });
+        }
+
+        // Render Planet Cards & Text Labels
+        function drawPlanetCards(ctx) {
+            const time = Date.now() * 0.001;
+
+            STATE.cards.forEach(card => {
+                card.rotationAngle += 0.008;
+
+                ctx.save();
+                ctx.translate(card.x, card.y);
+
+                // Card background aura when dragging
+                if (card.isDragging) {
+                    ctx.shadowColor = '#00f3ff';
+                    ctx.shadowBlur = 20;
+                }
+
+                // Draw planet circle graphic using procedural canvas generator
+                drawPlanetGraphic(ctx, 0, 0, card.radius, card.key, card.rotationAngle);
+
+                // Text Labels (Thai & English)
+                ctx.shadowBlur = 0;
+                ctx.fillStyle = '#ffffff';
+                ctx.font = 'bold 12px Kanit, sans-serif';
+                ctx.textAlign = 'center';
+                ctx.fillText(card.th, 0, card.radius + 16);
+
+                ctx.fillStyle = '#94a3b8';
+                ctx.font = '10px Inter, sans-serif';
+                ctx.fillText(card.en, 0, card.radius + 28);
+
+                ctx.restore();
+            });
+        }
+
+        // Render Finger Cursor, Gravity Tether Line & Pinch Status Feedback
+        function drawCursorFeedback(ctx) {
+            const isAR = (STATE.mode === 'ar' && STATE.hand.active);
+            const cursorX = isAR ? STATE.hand.smoothedX : STATE.pointer.x;
+            const cursorY = isAR ? STATE.hand.smoothedY : STATE.pointer.y;
+            const isPinched = isAR ? STATE.hand.isPinched : STATE.pointer.isDown;
+            const grabbed = STATE.hand.grabbedCard || STATE.pointer.grabbedCard;
+
+            if (cursorX < 0 || cursorY < 0) return;
+
+            // Draw Gravity Line Tether when dragging
+            if (grabbed) {
+                ctx.save();
+                ctx.beginPath();
+                ctx.moveTo(cursorX, cursorY);
+                ctx.lineTo(grabbed.x, grabbed.y);
+                ctx.lineWidth = 2.5;
+                ctx.strokeStyle = 'rgba(0, 255, 136, 0.8)';
+                ctx.setLineDash([4, 4]);
+                ctx.stroke();
+                ctx.restore();
+            }
+
+            // Cursor Color Logic
+            let cursorColor = '#00f3ff'; // Default Blue
+            let statusText = isAR ? 'มือปกติ' : 'สัมผัส';
+
+            if (grabbed) {
+                cursorColor = '#00ff88'; // Green (Grabbed)
+                statusText = '✊ จับดาวเคราะห์แล้ว';
+            } else if (STATE.hand.hoverCard) {
+                cursorColor = '#ffea00'; // Yellow (Hovering planet)
+                statusText = '👌 จีบนิ้วเพื่อจับ';
+            } else if (isPinched) {
+                cursorColor = '#ff3366'; // Red (Pinch miss)
+                statusText = 'จีบวืด';
+            }
+
+            // Draw Cursor Hand Indicator Ring
+            ctx.save();
+            ctx.translate(cursorX, cursorY);
+
+            ctx.beginPath();
+            ctx.arc(0, 0, isPinched ? 14 : 20, 0, Math.PI * 2);
+            ctx.fillStyle = 'rgba(0, 0, 0, 0.2)';
+            ctx.fill();
+            ctx.lineWidth = 3;
+            ctx.strokeStyle = cursorColor;
+            ctx.stroke();
+
+            ctx.beginPath();
+            ctx.arc(0, 0, 4, 0, Math.PI * 2);
+            ctx.fillStyle = cursorColor;
+            ctx.fill();
+
+            // Status Badge next to cursor
+            ctx.fillStyle = cursorColor;
+            ctx.font = 'bold 11px Kanit, sans-serif';
+            ctx.textAlign = 'left';
+            ctx.fillText(statusText, 24, 4);
+
+            ctx.restore();
+        }
+
+        function checkAnswer() {
+            const q = STATE.questions[STATE.currentQuestionIdx];
+            if (!q) return;
+
+            let allFilled = true;
+            let correctCount = 0;
+
+            STATE.slots.forEach(slot => {
+                if (!slot.occupiedCard) {
+                    allFilled = false;
+                } else if (slot.occupiedCard.key === slot.targetKey) {
+                    correctCount++;
+                }
+            });
+
+            if (!allFilled) {
+                sfx.wrong();
+                alert("กรุณาวางดาวเคราะห์ให้ครบทุกช่องวงโคจรก่อนกดตรวจคำตอบ!");
+                return;
+            }
+
+            if (correctCount === q.correctOrder.length) {
+                // CORRECT ANSWER
+                sfx.correct();
+                STATE.score += STATE.questionScore;
+                STATE.totalCorrect++;
+
+                // Show Explanation Modal
+                document.getElementById('modal-earned-score').textContent = `+${STATE.questionScore}`;
+                document.getElementById('modal-explanation-text').textContent = q.explanation;
+                document.getElementById('modal-explanation').classList.remove('hidden');
+
+            } else {
+                // WRONG ANSWER
+                sfx.wrong();
+                STATE.totalWrong++;
+                STATE.questionScore = Math.max(0, STATE.questionScore - 15);
+
+                // Shake misplaced slots
+                const hudBox = document.getElementById('hud-question-box');
+                hudBox.classList.add('shake-animation');
+                setTimeout(() => hudBox.classList.remove('shake-animation'), 500);
+
+                alert(`ยังไม่ถูกต้อง! ตอบถูกแล้ว ${correctCount}/${q.correctOrder.length} ช่อง (หัก 15 คะแนน สามารถแก้ไขแล้วลองใหม่ได้)`);
+            }
+        }
+
+        function nextQuestion() {
+            document.getElementById('modal-explanation').classList.add('hidden');
+            STATE.currentQuestionIdx++;
+
+            if (STATE.currentQuestionIdx < STATE.questions.length) {
+                setupCurrentQuestion();
+            } else {
+                // GAME OVER - END SUMMARY
+                endMatch();
+            }
+        }
+
+        function showHint() {
+            const q = STATE.questions[STATE.currentQuestionIdx];
+            if (!q) return;
+
+            sfx.click();
+            if (!STATE.hintUsed) {
+                STATE.hintUsed = true;
+                STATE.questionScore = Math.max(0, STATE.questionScore - 20);
+            }
+
+            document.getElementById('modal-hint-text').textContent = `💡 ${q.explanation}`;
+            document.getElementById('modal-hint').classList.remove('hidden');
+        }
+
+        function startMatch(mode) {
+            const nameInput = document.getElementById('player-name').value.trim();
+            STATE.playerName = nameInput || "นักสำรวจ";
+            STATE.mode = mode;
+
+            sfx.init();
+            sfx.click();
+
+            // Reset UI screens
+            document.getElementById('start-screen').classList.add('hidden');
+            document.getElementById('end-screen').classList.add('hidden');
+            document.getElementById('game-hud').classList.remove('hidden');
+            document.getElementById('game-hud').classList.add('flex');
+            document.getElementById('game-bottom-bar').classList.remove('hidden');
+            document.getElementById('hud-player-name').textContent = STATE.playerName;
+
+            pickQuestionsForSession();
+            setupCurrentQuestion();
+        }
+
+        function endMatch() {
+            STATE.mode = 'end';
+            STATE.endTime = Date.now();
+            sfx.win();
+
+            const timeSec = Math.round((STATE.endTime - STATE.startTime) / 1000);
+            const totalQ = STATE.questions.length;
+            const accuracy = Math.round((STATE.totalCorrect / totalQ) * 100);
+
+            // Hide HUD, Show End Screen
+            document.getElementById('game-hud').classList.add('hidden');
+            document.getElementById('game-bottom-bar').classList.add('hidden');
+            document.getElementById('end-screen').classList.remove('hidden');
+
+            document.getElementById('end-score').textContent = STATE.score;
+            document.getElementById('end-correct').textContent = `${STATE.totalCorrect}/${totalQ}`;
+            document.getElementById('end-accuracy').textContent = `${accuracy}%`;
+            document.getElementById('end-time').textContent = formatTime(timeSec);
+
+            // Save Entry to Leaderboard
+            saveLeaderboard({
+                name: STATE.playerName,
+                score: STATE.score,
+                correct: STATE.totalCorrect,
+                wrong: STATE.totalWrong,
+                total: totalQ,
+                timeSec: timeSec,
+                date: new Date().toLocaleDateString('th-TH')
+            });
+
+            renderLeaderboardTables();
+        }
+
+        function setupEventListeners() {
+            // Start Buttons
+            document.getElementById('btn-start-ar').addEventListener('click', () => {
+                sfx.click();
+                initMediaPipe();
+            });
+
+            document.getElementById('btn-start-touch').addEventListener('click', () => {
+                sfx.click();
+                if (camera) camera.stop();
+                document.getElementById('input-video').classList.add('hidden');
+                startMatch('touch');
+            });
+
+            document.getElementById('btn-cancel-loading').addEventListener('click', () => {
+                document.getElementById('loading-overlay').classList.add('hidden');
+                startMatch('touch');
+            });
+
+            // Action Buttons
+            document.getElementById('btn-check-answer').addEventListener('click', checkAnswer);
+            document.getElementById('btn-next-question').addEventListener('click', nextQuestion);
+            document.getElementById('btn-hint').addEventListener('click', showHint);
+            document.getElementById('btn-close-hint').addEventListener('click', () => {
+                document.getElementById('modal-hint').classList.add('hidden');
+            });
+
+            document.getElementById('btn-exit-game').addEventListener('click', () => {
+                if (confirm("คุณต้องการออกจากภารกิจและกลับสู่หน้าหลักหรือไม่?")) {
+                    location.reload();
+                }
+            });
+
+            document.getElementById('btn-restart').addEventListener('click', () => {
+                location.reload();
+            });
+
+            // Sound Toggle
+            const toggleSound = () => {
+                sfx.enabled = !sfx.enabled;
+                const text = sfx.enabled ? "เปิด" : "ปิด";
+                const icon = sfx.enabled ? "🔊" : "🔇";
+                document.getElementById('sound-icon-start').textContent = icon;
+                document.getElementById('sound-text-start').textContent = `เสียง: ${text}`;
+                document.getElementById('btn-sound-hud').textContent = icon;
+            };
+
+            document.getElementById('btn-sound-toggle-start').addEventListener('click', toggleSound);
+            document.getElementById('btn-sound-hud').addEventListener('click', toggleSound);
+
+            // Mouse / Touch Fallback Handlers
+            const handlePointerMove = (e) => {
+                if (STATE.mode !== 'touch') return;
+                const rect = canvas.getBoundingClientRect();
+                STATE.pointer.x = (e.clientX || (e.touches && e.touches[0].clientX)) - rect.left;
+                STATE.pointer.y = (e.clientY || (e.touches && e.touches[0].clientY)) - rect.top;
+            };
+
+            const handlePointerDown = (e) => {
+                if (STATE.mode !== 'touch') return;
+                handlePointerMove(e);
+                STATE.pointer.isDown = true;
+            };
+
+            const handlePointerUp = () => {
+                if (STATE.mode !== 'touch') return;
+                STATE.pointer.isDown = false;
+            };
+
+            window.addEventListener('mousemove', handlePointerMove);
+            window.addEventListener('mousedown', handlePointerDown);
+            window.addEventListener('mouseup', handlePointerUp);
+
+            window.addEventListener('touchmove', handlePointerMove, { passive: true });
+            window.addEventListener('touchstart', handlePointerDown, { passive: true });
+            window.addEventListener('touchend', handlePointerUp);
+        }
+
+        window.onload = function() {
+            // Validate question bank integrity
+            if (!validateQuestionBank()) {
+                alert("คำเตือน: ข้อมูล QUESTION_BANK มีข้อผิดพลาด โปรดตรวจสอบคอนโซล");
+            }
+
+            resizeCanvas();
+            renderLeaderboardTables();
+            setupEventListeners();
+
+            // Start Animation Loop
+            requestAnimationFrame(mainDrawLoop);
+        };
+    </script>
+</body>
+</html>
